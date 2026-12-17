@@ -6,6 +6,7 @@ from pathlib import Path
 import matplotlib.pyplot as plt
 import pandas as pd
 import seaborn as sns
+from sklearn.decomposition import PCA
 from matplotlib.ticker import PercentFormatter
 
 from src.generate_data import ROOT
@@ -71,6 +72,44 @@ def exploratory_figures(train: pd.DataFrame, output: Path = FIGURES) -> list[Pat
     figure.suptitle("Observed churn rates by customer group | Training customers")
     comparisons = save_figure(figure, output / "churn_by_customer_group.png")
     return [distributions, comparisons]
+
+
+def segmentation_figures(train_assignments, holdout_assignments, pipeline, output=FIGURES):
+    """Plot behavior and a training-fitted PCA view of the segments."""
+    sns.set_theme(style="whitegrid")
+    assignments = pd.concat([train_assignments, holdout_assignments], ignore_index=True)
+    figure, axes = plt.subplots(1, 3, figsize=(12, 4), layout="constrained")
+    palette = dict(zip(sorted(assignments["segment"].unique()), sns.color_palette("colorblind")))
+    for axis, column in zip(axes, ["monthly_spend", "monthly_usage", "support_contacts"]):
+        sns.boxplot(data=train_assignments, x="segment", y=column, hue="segment",
+                    palette=palette, legend=False, ax=axis)
+        axis.set(xlabel="Cluster", ylabel=BEHAVIOR_LABELS[column])
+    figure.suptitle("Spend, usage and support by customer segment | Training customers")
+    behavior = save_figure(figure, output / "segment_behavior.png")
+
+    columns = list(BEHAVIOR_LABELS)
+    preprocessor = pipeline["preprocess"]
+    pca = PCA(n_components=2, svd_solver="full")
+    pca.fit(preprocessor.transform(train_assignments[columns]))
+    coordinates = pca.transform(preprocessor.transform(assignments[columns]))
+    projection = assignments.assign(pc1=coordinates[:, 0], pc2=coordinates[:, 1])
+    figure, axis = plt.subplots(figsize=(10, 6), layout="constrained")
+    sns.scatterplot(
+        data=projection, x="pc1", y="pc2", hue="segment", style="split",
+        palette=palette, alpha=0.60, s=22, linewidth=0, ax=axis,
+    )
+    labels = assignments.drop_duplicates("segment").set_index("segment")["segment_label"].to_dict()
+    handles, names = axis.get_legend_handles_labels()
+    legend_names = [f"{name} · {labels[int(name)]}" if name.isdecimal() else name for name in names]
+    axis.legend(handles, legend_names, loc="upper left", bbox_to_anchor=(1, 1))
+    explained = pca.explained_variance_ratio_
+    axis.set(
+        xlabel=f"Principal component 1 ({explained[0]:.1%} of training variance)",
+        ylabel=f"Principal component 2 ({explained[1]:.1%} of training variance)",
+        title="Customer segments on training-fitted PCA axes",
+    )
+    scatter = save_figure(figure, output / "segment_pca.png")
+    return [behavior, scatter]
 
 
 def main() -> None:

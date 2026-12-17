@@ -134,6 +134,7 @@ def main() -> None:
     parser.add_argument("--train", type=Path, default=PROCESSED / "train_snapshots.csv")
     parser.add_argument("--holdout", type=Path, default=PROCESSED / "holdout_snapshots.csv")
     parser.add_argument("--database", type=Path, default=DATABASE)
+    parser.add_argument("--figures", action="store_true")
     args = parser.parse_args()
     train, holdout = pd.read_csv(args.train), pd.read_csv(args.holdout)
     pipeline, scores = fit_segmentation(train)
@@ -148,6 +149,11 @@ def main() -> None:
     )
     print(profiles.to_string(index=False, float_format=lambda value: f"{value:.3f}"))
     print("Holdout customers per cluster:", held_out["segment"].value_counts().sort_index().to_dict())
+    if args.figures:
+        from src.reporting import segmentation_figures
+
+        for path in segmentation_figures(training, held_out, pipeline):
+            print(path)
 
 
 if __name__ == "__main__":
