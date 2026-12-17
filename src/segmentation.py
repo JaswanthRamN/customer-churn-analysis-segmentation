@@ -5,11 +5,12 @@ import sqlite3
 from contextlib import closing
 from pathlib import Path
 
+import joblib
 import numpy as np
 import pandas as pd
 from sklearn.cluster import KMeans
 from sklearn.impute import SimpleImputer
-from sklearn.metrics import silhouette_score
+from sklearn.metrics import adjusted_rand_score, silhouette_score
 from sklearn.pipeline import Pipeline
 from sklearn.preprocessing import StandardScaler
 
@@ -22,6 +23,8 @@ from src.preprocess import IDENTIFIER, NUMERIC, PROCESSED, TARGET, clean_predict
 SEGMENT_FEATURES = NUMERIC
 CANDIDATE_COUNTS = (2, 3, 4, 5, 6)
 PROFILE_SQL = ROOT / "sql/05_segment_summary.sql"
+SEGMENT_EXPORT = ROOT / "reports/customer_segments.csv"
+MODEL_PATH = ROOT / "models/customer_segmentation.joblib"
 DESCRIPTORS = {
     "tenure_months": ("longer tenure", "shorter tenure"),
     "monthly_spend": ("higher spend", "lower spend"),
@@ -129,12 +132,60 @@ def profile_training_sql(assignments: pd.DataFrame, database: Path = DATABASE) -
         return pd.read_sql_query(PROFILE_SQL.read_text(encoding="utf-8"), connection)
 
 
+def validate_segmentation(
+    train: pd.DataFrame, holdout: pd.DataFrame, pipeline: Pipeline,
+) -> tuple[pd.DataFrame, pd.DataFrame]:
+    selected = pipeline["cluster"].n_clusters
+    train_features = segmentation_inputs(train)
+    holdout_features = segmentation_inputs(holdout)
+    training_labels = pipeline.predict(train_features)
+    holdout_labels = pipeline.predict(holdout_features)
+    repeated, _ = fit_segmentation(train, (selected,))
+    if not (
+        np.array_equal(training_labels, repeated.predict(train_features))
+        and np.array_equal(holdout_labels, repeated.predict(holdout_features))
+    ):
+        raise ValueError("Repeated training with the same seed changed cluster assignments.")
+
+    sizes = pd.DataFrame({
+        "segment": range(selected),
+        "training_customers": np.bincount(training_labels, minlength=selected),
+        "holdout_customers": np.bincount(holdout_labels, minlength=selected),
+    })
+    if (sizes["training_customers"] == 0).any():
+        raise ValueError("The selected model has an empty training segment.")
+
+    comparisons = []
+    for count in (selected - 1, selected + 1):
+        if 2 <= count < len(train):
+            alternative, _ = fit_segmentation(train, (count,))
+            agreement = adjusted_rand_score(holdout_labels, alternative.predict(holdout_features))
+            comparisons.append({"clusters": count, "holdout_adjusted_rand": agreement})
+    return sizes, pd.DataFrame(comparisons, columns=["clusters", "holdout_adjusted_rand"])
+
+
+def export_segments(
+    assignments: pd.DataFrame, pipeline: Pipeline, labels: dict[int, str],
+    output: Path = SEGMENT_EXPORT, model_path: Path = MODEL_PATH,
+) -> None:
+    if assignments[IDENTIFIER].duplicated().any() or assignments["segment_label"].isna().any():
+        raise ValueError("Each exported customer must have exactly one labeled assignment.")
+    output.parent.mkdir(parents=True, exist_ok=True)
+    model_path.parent.mkdir(parents=True, exist_ok=True)
+    assignments.sort_values(IDENTIFIER).to_csv(output, index=False, lineterminator="\n")
+    joblib.dump({"pipeline": pipeline, "labels": labels}, model_path)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--train", type=Path, default=PROCESSED / "train_snapshots.csv")
     parser.add_argument("--holdout", type=Path, default=PROCESSED / "holdout_snapshots.csv")
     parser.add_argument("--database", type=Path, default=DATABASE)
     parser.add_argument("--figures", action="store_true")
+    parser.add_argument("--export", action="store_true")
+    parser.add_argument("--output", type=Path, default=SEGMENT_EXPORT)
+    parser.add_argument("--model", type=Path, default=MODEL_PATH)
+    parser.add_argument("--diagnostics-dir", type=Path, default=PROCESSED)
     args = parser.parse_args()
     train, holdout = pd.read_csv(args.train), pd.read_csv(args.holdout)
     pipeline, scores = fit_segmentation(train)
@@ -149,6 +200,20 @@ def main() -> None:
     )
     print(profiles.to_string(index=False, float_format=lambda value: f"{value:.3f}"))
     print("Holdout customers per cluster:", held_out["segment"].value_counts().sort_index().to_dict())
+    if args.export:
+        sizes, sensitivity = validate_segmentation(train, holdout, pipeline)
+        assignments = pd.concat([training, held_out], ignore_index=True)
+        export_segments(assignments, pipeline, labels, args.output, args.model)
+        args.diagnostics_dir.mkdir(parents=True, exist_ok=True)
+        scores.to_csv(args.diagnostics_dir / "segmentation_scores.csv", index=False)
+        sizes.to_csv(args.diagnostics_dir / "segmentation_sizes.csv", index=False)
+        sensitivity.to_csv(args.diagnostics_dir / "segmentation_sensitivity.csv", index=False)
+        profiles.to_csv(args.diagnostics_dir / "segmentation_profiles.csv", index=False)
+        print("Repeated training reproduced the training and holdout assignments.")
+        print(sizes.to_string(index=False))
+        print(sensitivity.to_string(index=False, float_format=lambda value: f"{value:.3f}"))
+        print(f"Exported {len(assignments):,} customers to {args.output}.")
+        print(f"Saved the fitted pipeline and labels to {args.model}.")
     if args.figures:
         from src.reporting import segmentation_figures
 
