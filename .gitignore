@@ -1,0 +1,12 @@
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ipynb_checkpoints/
+.env
+data/raw/customers.csv
+data/processed/*
+!data/processed/.gitkeep
+database/*.sqlite*
+models/*
+!models/.gitkeep
