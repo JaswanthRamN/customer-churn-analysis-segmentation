@@ -7,3 +7,4 @@ joblib>=1.4,<2
 jupyterlab>=4.4,<5
 nbclient>=0.10,<1
 pytest>=8.4,<10
+threadpoolctl>=3.5,<4
