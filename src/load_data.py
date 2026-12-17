@@ -1,30 +1,22 @@
 """Replace the local SQLite customer snapshot with a validated CSV load."""
 
 import argparse
-import csv
 import sqlite3
 from contextlib import closing
 from pathlib import Path
 
 from src.generate_data import FIELDS, FULL_CSV, ROOT
+from src.validate_data import read_records, validate_records
 
 DATABASE = ROOT / "database/customers.sqlite"
 SCHEMA = ROOT / "database/schema.sql"
 
 
-def read_records(path: Path) -> list[dict]:
-    with path.open(encoding="utf-8-sig", newline="") as handle:
-        reader = csv.DictReader(handle)
-        if reader.fieldnames != list(FIELDS):
-            raise ValueError(f"Expected CSV columns in this order: {', '.join(FIELDS)}.")
-        records = list(reader)
-    if not records:
-        raise ValueError("The CSV contains no customer snapshots.")
-    return records
-
-
 def load_customers(input_path: Path = FULL_CSV, database: Path = DATABASE) -> int:
     records = read_records(input_path)
+    issues = validate_records(records)
+    if issues:
+        raise ValueError(f"Found {len(issues)} data issues. First issue: {issues[0]}")
     parameters = ", ".join(f":{name}" for name in FIELDS)
     columns = ", ".join(FIELDS)
     database.parent.mkdir(parents=True, exist_ok=True)
