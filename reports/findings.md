@@ -47,3 +47,27 @@ Compared logistic regression with a random forest of 100 trees, maximum depth 5 
 These are fold means. Precision, recall and F1 use the default classification threshold.
 
 Select the shallow random forest for risk ranking. Logistic regression is simpler, but the shallow forest improved all four metrics and roughly doubled recall and F1 without a larger model search. Even the forest misses about 91% of churners at the default threshold, so these results support ranking for further evaluation rather than using the default threshold for alerts.
+
+
+## Churn decision threshold and risk bands
+
+The selected shallow forest generated one out-of-fold churn score for each of the 1,500 training customers. Each score came from a model and preprocessing pipeline fitted on the other four stratified folds. Run the comparison with `python -m src.evaluate_model`. The holdout was left untouched.
+
+| Threshold | Flagged | Precision | Recall | F2 |
+|---:|---:|---:|---:|---:|
+| 0.20 | 835 | 0.321 | 0.749 | 0.591 |
+| 0.25 | 487 | 0.368 | 0.500 | 0.466 |
+| 0.30 | 332 | 0.416 | 0.385 | 0.391 |
+| 0.35 | 225 | 0.440 | 0.277 | 0.299 |
+| 0.40 | 137 | 0.511 | 0.196 | 0.223 |
+| 0.50 | 48 | 0.667 | 0.089 | 0.108 |
+
+Choose 0.20. It maximized F2 among the tested thresholds with at least 30% precision. F2 weights recall more heavily than precision. The 30% floor is an exploratory choice above the 23.9% training churn rate. Moving to 0.25 would flag 348 fewer customers and raise precision to 36.8%, while reducing recall to 50.0%. At 0.20, the model flags 55.7% of training customers.
+
+| Band | Predicted score | Training customers | Observed training churn |
+|---|---|---:|---:|
+| Low | Below 0.15 | 264 | 10.6% |
+| Medium | At least 0.15 and below 0.20 | 401 | 15.5% |
+| High | At least 0.20 | 835 | 32.1% |
+
+The 0.15 cut separates the lower-scoring group for reporting. The bands are relative risk groupings. The table describes out-of-fold training results used for threshold selection. Final performance will be measured on the holdout.
