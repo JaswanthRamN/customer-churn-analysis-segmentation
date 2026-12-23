@@ -71,3 +71,27 @@ Choose 0.20. It maximized F2 among the tested thresholds with at least 30% preci
 | High | At least 0.20 | 835 | 32.1% |
 
 The 0.15 cut separates the lower-scoring group for reporting. The bands are relative risk groupings. The table describes out-of-fold training results used for threshold selection. Final performance will be measured on the holdout.
+
+
+## Final holdout evaluation
+
+Evaluated the saved shallow random forest once on the reserved 500-customer holdout. The 0.20 threshold was fixed using out-of-fold training predictions before reading the holdout. No refitting or threshold adjustment used holdout outcomes.
+
+| Actual outcome | Predicted stayed | Predicted churn |
+|---|---:|---:|
+| Stayed | 186 | 195 |
+| Churned | 23 | 96 |
+
+| Metric | Holdout result |
+|---|---:|
+| Precision | 0.3299 |
+| Recall | 0.8067 |
+| F1 | 0.4683 |
+| ROC AUC | 0.7105 |
+| Average precision | 0.4324 |
+
+At 0.20, the model caught 96 of 119 churners and flagged 291 of 500 customers. Of those flagged, 195 stayed. The holdout churn prevalence was 23.8%, which is the reference line on the precision–recall curve.
+
+See the [confusion matrix, ROC curve, and precision–recall curve](figures/churn_holdout_evaluation.png). The evaluation command is `python -m src.evaluate_model --final-holdout`.
+
+The training and holdout customers come from the same simulator and observation date. Simulated churn depends on generator-defined relationships. These results measure performance within that simulation. Score calibration, changes over time, and performance on real customers remain untested.

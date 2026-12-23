@@ -1,4 +1,4 @@
-"""Select a churn threshold from out-of-fold training probabilities."""
+"""Compare training thresholds or run the final evaluation at the fixed threshold."""
 
 import argparse
 from pathlib import Path
@@ -15,6 +15,7 @@ from src.train_model import FOREST_MODEL_PATH, TRAIN_CSV
 THRESHOLDS = (0.20, 0.25, 0.30, 0.35, 0.40, 0.50)
 MIN_PRECISION = 0.30
 LOW_RISK_CUTOFF = 0.15
+FINAL_THRESHOLD = 0.20  # Fixed using Day 18 training data.
 
 
 def training_probabilities(model, train: pd.DataFrame) -> pd.Series:
@@ -59,11 +60,67 @@ def risk_bands(probabilities: pd.Series, threshold: float) -> pd.Series:
     )
 
 
+def evaluate_holdout(model) -> None:
+    """Score the reserved split once using the threshold fixed during training."""
+    import matplotlib.pyplot as plt
+    from sklearn.metrics import (
+        ConfusionMatrixDisplay, PrecisionRecallDisplay, RocCurveDisplay,
+        average_precision_score, confusion_matrix, f1_score, roc_auc_score,
+    )
+
+    from src.reporting import FIGURES, save_figure
+
+    threshold = FINAL_THRESHOLD
+    holdout = pd.read_csv(PROCESSED / "holdout_snapshots.csv")
+    target = pd.to_numeric(holdout[TARGET], errors="raise")
+    if not target.isin([0, 1]).all() or target.nunique() != 2:
+        raise ValueError("Holdout must contain both binary churn classes.")
+
+    scores = model.predict_proba(clean_predictors(holdout))[:, 1]
+    flagged = scores >= threshold
+    matrix = confusion_matrix(target, flagged, labels=[0, 1])
+    metrics = {
+        "precision": precision_score(target, flagged, zero_division=0),
+        "recall": recall_score(target, flagged, zero_division=0),
+        "f1": f1_score(target, flagged, zero_division=0),
+        "roc_auc": roc_auc_score(target, scores),
+        "average_precision": average_precision_score(target, scores),
+    }
+
+    figure, axes = plt.subplots(1, 3, figsize=(14, 4.5), layout="constrained")
+    ConfusionMatrixDisplay(matrix, display_labels=["Stayed", "Churned"]).plot(
+        ax=axes[0], colorbar=False, cmap="Blues",
+    )
+    axes[0].set_title(f"Confusion matrix | Threshold {threshold:.2f}")
+    RocCurveDisplay.from_predictions(target, scores, ax=axes[1], name="Random forest")
+    axes[1].plot([0, 1], [0, 1], "--", color="gray", label="Chance")
+    axes[1].legend(loc="lower right")
+    axes[1].set_title("ROC curve")
+    PrecisionRecallDisplay.from_predictions(target, scores, ax=axes[2], name="Random forest")
+    axes[2].axhline(target.mean(), linestyle="--", color="gray", label="Churn prevalence")
+    axes[2].legend(loc="upper right")
+    axes[2].set_title("Precision–recall curve")
+    figure.suptitle("Final churn evaluation | Reserved synthetic holdout")
+    output = save_figure(figure, FIGURES / "churn_holdout_evaluation.png")
+
+    print(f"Holdout rows: {len(target):,}; churned: {int(target.sum()):,}; flagged: {int(flagged.sum()):,}")
+    print(f"Threshold: {threshold:.2f}")
+    print("Confusion matrix (actual rows, predicted columns; stayed, churned):")
+    print(matrix)
+    for name, value in metrics.items():
+        print(f"{name}: {value:.4f}")
+    print(output)
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--train", type=Path, default=TRAIN_CSV)
     parser.add_argument("--model", type=Path, default=FOREST_MODEL_PATH)
+    parser.add_argument("--final-holdout", action="store_true",
+                        help="Evaluate the saved forest on the reserved split at the fixed threshold.")
     args = parser.parse_args()
+    if args.final_holdout:
+        evaluate_holdout(joblib.load(args.model))
+        return
 
     train = pd.read_csv(args.train)
     target = pd.to_numeric(train[TARGET], errors="raise")
