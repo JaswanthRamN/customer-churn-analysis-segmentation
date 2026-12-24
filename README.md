@@ -27,3 +27,16 @@ Open the first two notebooks in JupyterLab after generating and loading the data
 ```
 
 [The sample CSV](data/raw/sample_customers.csv) is versioned alongside the SQL, figures, and [synthetic segment assignments](reports/customer_segments.csv). Rerun the generator with `--sample-output data/raw/sample_customers.csv` to refresh the sample. The full raw CSV, SQLite database, transformed tables, diagnostic CSVs, and fitted pipeline under `models/` stay local.
+
+
+## Score new customers locally
+
+Train and save the fitted random forest pipeline with `python -m src.train_model` if the local model artifact is missing. Load only a trusted local joblib artifact. Score a CSV with:
+
+    python -m src.predict --input new_customers.csv --output data/processed/new_risk_scores.csv
+
+Use the header below in this order. Each customer ID must be unique within the CSV. Use ISO dates and the field ranges and plan categories from the data dictionary. Supply predictors and snapshot metadata only.
+
+    customer_id,observation_date,tenure_months,plan,monthly_spend,monthly_usage,support_contacts
+
+The output contains the customer ID, observation date, churn probability and risk band. The cutoffs are 0.15 for Medium and 0.20 for High. See [sample risk scores](reports/churn_risk_scores.csv) generated from 24 fresh synthetic rows using seed 2020 and IDs C900001 through C900024.

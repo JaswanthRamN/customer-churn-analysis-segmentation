@@ -16,29 +16,31 @@ RANGES = {
 }
 
 
-def read_records(path: Path) -> list[dict]:
+def read_records(path: Path, *, require_outcome: bool = True) -> list[dict]:
+    fields = FIELDS if require_outcome else FIELDS[:-1]
     with path.open(encoding="utf-8-sig", newline="") as handle:
         reader = csv.DictReader(handle)
-        if reader.fieldnames != list(FIELDS):
-            raise ValueError(f"Expected CSV columns in this order: {', '.join(FIELDS)}.")
+        if reader.fieldnames != list(fields):
+            raise ValueError(f"Expected CSV columns in this order: {', '.join(fields)}.")
         records = list(reader)
     if not records:
         raise ValueError("The CSV contains no customer snapshots.")
     return records
 
 
-def validate_records(records: list[dict]) -> list[str]:
+def validate_records(records: list[dict], *, require_outcome: bool = True) -> list[str]:
+    fields = FIELDS if require_outcome else FIELDS[:-1]
     issues = []
     seen = set()
     for number, row in enumerate(records, start=2):
         prefix = f"Row {number}"
         missing = {
-            field for field in FIELDS
+            field for field in fields
             if row.get(field) is None or not str(row[field]).strip()
         }
         if missing:
             issues.append(f"{prefix}: missing values in {', '.join(sorted(missing))}.")
-        if set(row) - set(FIELDS):
+        if set(row) - set(fields):
             issues.append(f"{prefix}: unexpected columns.")
         identifier = row.get("customer_id")
         if identifier not in (None, ""):
@@ -57,7 +59,7 @@ def validate_records(records: list[dict]) -> list[str]:
         if "plan" not in missing and row["plan"] not in PLANS:
             issues.append(f"{prefix}: unexpected plan category.")
         for field, (cast, maximum) in RANGES.items():
-            if field in missing:
+            if field not in fields or field in missing:
                 continue
             try:
                 value = cast(str(row[field]))
