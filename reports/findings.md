@@ -95,3 +95,16 @@ At 0.20, the model caught 96 of 119 churners and flagged 291 of 500 customers. O
 See the [confusion matrix, ROC curve, and precision–recall curve](figures/churn_holdout_evaluation.png). The evaluation command is `python -m src.evaluate_model --final-holdout`.
 
 The training and holdout customers come from the same simulator and observation date. Simulated churn depends on generator-defined relationships. These results measure performance within that simulation. Score calibration, changes over time, and performance on real customers remain untested.
+
+
+## Segment and churn risk integration
+
+Run `python -m src.integrate_risk` after training and exporting segments. The command scores the full synthetic cohort using pre-observation fields, then verifies that each of the 2,000 customer IDs occurs exactly once in each input. It saves the joined records and summary under `data/processed/`. Pandas and SQLite produced the same totals.
+
+| Segment | Customers | High risk | High-risk share | Total monthly spend | High-risk monthly spend |
+|---|---:|---:|---:|---:|---:|
+| Lower spend / lower usage | 1,316 | 820 | 62.3% | $49,494.99 | $27,883.64 |
+| Higher spend / higher usage | 498 | 157 | 31.5% | $38,869.53 | $12,672.94 |
+| More support contacts / lower usage | 186 | 182 | 97.8% | $7,745.12 | $7,532.38 |
+
+High risk means an estimated churn score of at least 0.20. These are model estimates, and the cohort includes training customers. The counts are for segment reporting, not model evaluation or observed churn. High-risk spending is the current monthly spend of flagged customers, not expected revenue loss.
