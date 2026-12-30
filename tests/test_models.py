@@ -53,3 +53,45 @@ def test_fitted_preprocessing_uses_training_and_export_round_trips(fitted, tmp_p
         pd.read_csv(csv_path), assigned.sort_values(IDENTIFIER).reset_index(drop=True),
         check_dtype=False,
     )
+
+
+
+def test_assignments_are_stable_if_dataframe_index_is_repeated(fitted):
+    _, holdout, pipeline, labels = fitted
+    expected = assign_customers(holdout, pipeline, labels, "holdout").set_index(IDENTIFIER)
+    reordered = holdout.iloc[::-1].copy()
+    reordered.index = [0] * len(reordered)
+    actual = assign_customers(reordered, pipeline, labels, "holdout").set_index(IDENTIFIER)
+    pd.testing.assert_frame_equal(expected.sort_index(), actual.sort_index())
+
+
+def test_churn_imputation_fits_only_cv_training_rows(monkeypatch):
+    from sklearn.impute import SimpleImputer
+    from sklearn.model_selection import StratifiedKFold
+
+    from src.generate_data import SEED
+    from src.preprocess import NUMERIC, PREDICTORS, clean_predictors
+    from src.train_model import train_and_compare
+
+    train, holdout = split_snapshots(pd.DataFrame(generate_customers(160)))
+    train = train.set_index(IDENTIFIER).assign(future_event=1)
+    fits = []
+    original_fit = SimpleImputer.fit
+
+    def record_fit(imputer, predictors, y=None):
+        assert tuple(predictors.columns) == NUMERIC
+        fits.append(tuple(predictors.index))
+        return original_fit(imputer, predictors, y)
+
+    monkeypatch.setattr(SimpleImputer, "fit", record_fit)
+    model, _ = train_and_compare(train)
+    splitter = StratifiedKFold(n_splits=5, shuffle=True, random_state=SEED)
+    expected = [tuple(train.index[indices]) for indices, _ in splitter.split(train, train[TARGET])]
+    assert fits == expected * 2 + [tuple(train.index)]
+    assert all(set(ids).isdisjoint(holdout[IDENTIFIER]) for ids in fits)
+    assert tuple(model.feature_names_in_) == PREDICTORS
+
+    new = holdout.assign(plan="Unknown", monthly_usage=float("nan"))
+    before = model.predict_proba(clean_predictors(new))
+    after = model.predict_proba(clean_predictors(new.assign(churn_30d=1 - new[TARGET])))
+    np.testing.assert_array_equal(before, after)

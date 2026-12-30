@@ -43,3 +43,23 @@ class DataTests(unittest.TestCase):
                     connection.execute("SELECT COUNT(*) FROM customer_snapshots").fetchone()[0],
                     len(rows),
                 )
+
+
+
+    def test_scoring_csv_rejects_wrong_header_and_ragged_rows(self):
+        from src.generate_data import FIELDS
+
+        header = ",".join(FIELDS[:-1])
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "scoring.csv"
+            path.write_text(",".join(FIELDS) + "\n", encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "Expected CSV columns"):
+                read_records(path, require_outcome=False)
+            path.write_text(
+                header + "\nC000001,2025-01-01,3,Basic,25,10\n"
+                "C000002,2025-01-01,3,Basic,25,10,0,extra\n",
+                encoding="utf-8",
+            )
+            issues = validate_records(read_records(path, require_outcome=False), require_outcome=False)
+            self.assertIn("Row 2: missing values in support_contacts.", issues)
+            self.assertIn("Row 3: unexpected columns.", issues)

@@ -32,3 +32,25 @@ def test_split_excludes_metadata_from_predictors_and_handles_dirty_input():
     assert pd.isna(cleaned.loc[frame.loc[0, IDENTIFIER], "monthly_usage"])
     transform = predictor_preprocessor().fit(train.loc[:, list(PREDICTORS)])
     assert transform.transform(holdout.loc[:, list(PREDICTORS)]).shape[0] == 25
+
+
+
+def test_feature_table_matches_sql_for_a_generated_snapshot(tmp_path):
+    import sqlite3
+    from contextlib import closing
+
+    from src.features import FEATURE_SQL
+    from src.generate_data import write_csv
+    from src.load_data import load_customers
+
+    rows = generate_customers(50, seed=23)
+    rows[0]["monthly_usage"] = 0
+    source = tmp_path / "customers.csv"
+    database = tmp_path / "customers.sqlite"
+    write_csv(source, rows)
+    load_customers(source, database)
+
+    with closing(sqlite3.connect(database)) as connection:
+        sql = pd.read_sql_query(FEATURE_SQL.read_text(encoding="utf-8"), connection)
+    python = feature_table(pd.DataFrame(rows))
+    pd.testing.assert_frame_equal(python, sql[python.columns], check_dtype=False)

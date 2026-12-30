@@ -93,13 +93,13 @@ def assign_customers(
     frame: pd.DataFrame, pipeline: Pipeline, labels: dict[int, str], split: str,
 ) -> pd.DataFrame:
     values = segmentation_inputs(frame)
-    assignments = pd.DataFrame({
-        IDENTIFIER: frame[IDENTIFIER],
-        "segment": pipeline.predict(values),
-        "split": split,
-    })
+    assignments = values.assign(
+        customer_id=frame[IDENTIFIER].to_numpy(),
+        segment=pipeline.predict(values),
+        split=split,
+    )
     assignments["segment_label"] = assignments["segment"].map(labels)
-    return assignments.join(values)[
+    return assignments[
         [IDENTIFIER, "segment", "segment_label", "split", *SEGMENT_FEATURES]
     ]
 
